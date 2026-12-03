@@ -51,7 +51,7 @@ parser.add_argument('--seed', type=int, default=1337, help='random seed')
 parser.add_argument('--num_classes', type=int, default=2,
                     help='output channel of network')
 parser.add_argument('--cfg', type=str,
-                    default="/root/ABD/configs/swin_tiny_patch4_window7_224_lite.yaml",
+                    default="../configs/swin_tiny_patch4_window7_224_lite.yaml",
                     help='path to config file', )
 parser.add_argument("--opts", help="Modify config options by adding 'KEY VALUE' pairs. ",
                     default=None, nargs='+', )
@@ -91,6 +91,8 @@ parser.add_argument('--h_size', type=int, default=4, help='h_size')
 parser.add_argument('--w_size', type=int, default=4, help='w_size')
 # top num
 parser.add_argument('--top_num', type=int, default=4, help='top_num')
+
+parser.add_argument('--num', type=int, default=1, help='experiment run number')
 args = parser.parse_args()  
 config = get_config(args)
 
@@ -120,7 +122,7 @@ def train(args, snapshot_path):
 
     def create_model(ema=False):
         # Network definition
-        model = net_factory(net_type=args.model, in_chns=1, class_num=num_classes)  
+        model = net_factory(net_type=args.model_1, in_chns=1, class_num=num_classes)  
         if ema:
             for param in model.parameters():
                 param.detach_()
@@ -133,8 +135,8 @@ def train(args, snapshot_path):
     def worker_init_fn(worker_id):
         random.seed(args.seed + worker_id)
 
-    db_train = Promise12("/root/ABD/data/promise12", mode='train', out_size=224)
-    db_val = Promise12("/root/ABD/data/promise12", mode='val', out_size=224)
+    db_train = Promise12(args.root_path, mode='train', out_size=224)
+    db_val = Promise12(args.root_path, mode='val', out_size=224)
 
     total_slices = len(db_train)
     labeled_slice = 202  # args.labeled_num=7
@@ -297,9 +299,12 @@ if __name__ == "__main__":
     torch.cuda.manual_seed(args.seed)
 
     snapshot_path = "/root/ABD/model/Cross_Teaching/PROMISE12_{}_{}".format(args.exp, args.labeled_num)
+    code_dir = os.path.dirname(os.path.abspath(__file__))
+    model_root = os.path.join(os.path.dirname(code_dir), 'model', os.path.basename(code_dir), 'Cross_Teaching')
+    snapshot_path = os.path.join(model_root, 'PROMISE12_{}_labeled{}_num{}'.format(args.exp, args.labeled_num, args.num))
     if not os.path.exists(snapshot_path):
         os.makedirs(snapshot_path)
-    shutil.copy('/root/ABD/code/train_PROMISE12.py', snapshot_path)
+    shutil.copy(os.path.abspath(__file__), snapshot_path)
 
     logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))

@@ -15,7 +15,7 @@ from networks.vision_transformer import SwinUnet as ViT_seg
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--root_path', type=str,
-                    default='/data/chy_data/ABD-main/data/ACDC', help='Name of Experiment')
+                    default='/root/ABD/data/ACDC', help='Name of Experiment')
 parser.add_argument('--exp', type=str,
                     default='ACDC/train_PROMISE12', help='experiment_name')
 parser.add_argument('--gpu', type=str,  default='3', help='GPU to use')
@@ -23,8 +23,8 @@ parser.add_argument('--model_1', type=str,
                     default='unet', help='model1_name')
 parser.add_argument('--model_2', type=str,
                     default='swin_unet', help='model2_name')
-parser.add_argument('--model_2', type=str,
-                    default='ViT_seg', help='model_name')
+# parser.add_argument('--model_2', type=str,
+#                     default='ViT_seg', help='model_name')
 parser.add_argument('--num_classes', type=int,  default=2,
                     help='output channel of network')
 parser.add_argument('--labeled_num', type=int, default=7,
@@ -32,7 +32,7 @@ parser.add_argument('--labeled_num', type=int, default=7,
 parser.add_argument('--image_size', type=list, default=[224, 224],
                     help='patch size of network input')
 parser.add_argument('--cfg', type=str,
-                    default="/data/chy_data/ABD-main/code/configs/swin_tiny_patch4_window7_224_lite.yaml",
+                    default="/root/ABD/code/configs/swin_tiny_patch4_window7_224_lite.yaml",
                     help='path to config file', )
 parser.add_argument("--opts", help="Modify config options by adding 'KEY VALUE' pairs. ",
                     default=None, nargs='+', )
@@ -54,6 +54,8 @@ parser.add_argument('--eval', action='store_true',
                     help='Perform evaluation only')
 parser.add_argument('--throughput', action='store_true',
                     help='Test throughput only')
+
+parser.add_argument('--num', type=int, default=1, help='experiment run number')
 args = parser.parse_args()  
 config = get_config(args)
 
@@ -64,8 +66,9 @@ def calculate_metric_percase(pred, gt):
     asd = metric.binary.asd(pred, gt)
     return dice, asd
 
-def test_single_volume(case, net):
-    np_data_path = os.path.join("/data/chy_data/ABD-main/data/promise12", 'npy_image')
+
+def test_single_volume(case, net, FLAGS):
+    np_data_path = os.path.join(FLAGS.root_path, 'npy_image')
     img = np.load(os.path.join(np_data_path, '{}.npy'.format(case)))
     mask = np.load(os.path.join(np_data_path, '{}_segmentation.npy'.format(case)))
     prediction = np.zeros_like(mask)
@@ -85,15 +88,16 @@ def test_single_volume(case, net):
 
 def Inference_model1(FLAGS):
     print("——Starting the Model1 Prediction——")
-    with open("/data/data_chy/ABD-main/data/promise12" + '/test.list', 'r') as f:
+    with open(os.path.join(FLAGS.root_path, 'test.list'), 'r') as f:
         image_list = f.readlines()
-    image_list = sorted([item.replace('\n', '').split(".")[0]
-                         for item in image_list])
-    snapshot_path = "/data/chy_data/ABD-main/model/Cross_Teaching/PROMISE12_{}_{}".format(FLAGS.exp, FLAGS.labeled_num)
-    test_save_path = "/data/chy_data/ABD-main/model/Cross_Teaching/PROMISE12_{}_{}/{}_predictions_model/".format(FLAGS.exp, FLAGS.labeled_num, FLAGS.model_1)
-    if not os.path.exists(test_save_path):
-        os.makedirs(test_save_path)
-    net = net_factory(net_type=FLAGS.model, in_chns=1,class_num=FLAGS.num_classes)
+    image_list = sorted([item.replace('\n', '').split(".")[0] for item in image_list])
+
+    model_root = os.path.join(project_dir, 'model', os.path.basename(code_dir), 'Cross_Teaching')
+    snapshot_path = os.path.join(model_root, 'PROMISE12_{}_labeled{}_num{}'.format(FLAGS.exp, FLAGS.labeled_num, FLAGS.num))
+    test_save_path = os.path.join(snapshot_path, '{}_predictions_model'.format(FLAGS.model_1))
+    os.makedirs(test_save_path, exist_ok=True)
+
+    net = net_factory(net_type=FLAGS.model_1, in_chns=1, class_num=FLAGS.num_classes)
     save_mode_path = os.path.join(snapshot_path, '{}_best_model.pth'.format(FLAGS.model_1))
     net.load_state_dict(torch.load(save_mode_path))
     print("init weight from {}".format(save_mode_path))
@@ -101,25 +105,27 @@ def Inference_model1(FLAGS):
 
     first_total = 0.0
     for case in tqdm(image_list):
-        first_metric = test_single_volume(case, net)
+        first_metric = test_single_volume(case, net, FLAGS)
         first_total += np.asarray(first_metric)
     avg_metric = [first_total / len(image_list)]
+    print("Model1 [Dice, ASD]:", avg_metric)
     with open(os.path.join(test_save_path, 'performance.txt'), 'w') as file:
         file.write(str(avg_metric) + '\n')
     return avg_metric
 
 def Inference_model2(FLAGS):
     print("——Starting the Model2 Prediction——")
-    with open("/data/data_chy/ABD-main/data/promise12" + '/test.list', 'r') as f:
+    with open(os.path.join(FLAGS.root_path, 'test.list'), 'r') as f:
         image_list = f.readlines()
-    image_list = sorted([item.replace('\n', '').split(".")[0]
-                         for item in image_list])
-    snapshot_path = "/data/chy_data/ABD-main/model/Cross_Teaching/PROMISE12_{}_{}".format(FLAGS.exp, FLAGS.labeled_num)
-    test_save_path = "/data/chy_data/ABD-main/model/Cross_Teaching/PROMISE12_{}_{}/{}_predictions_model/".format(FLAGS.exp, FLAGS.labeled_num, FLAGS.model_2)
-    if not os.path.exists(test_save_path):
-        os.makedirs(test_save_path)
+    image_list = sorted([item.replace('\n', '').split(".")[0] for item in image_list])
+
+    model_root = os.path.join(project_dir, 'model', os.path.basename(code_dir), 'Cross_Teaching')
+    snapshot_path = os.path.join(model_root, 'PROMISE12_{}_labeled{}_num{}'.format(FLAGS.exp, FLAGS.labeled_num, FLAGS.num))
+    test_save_path = os.path.join(snapshot_path, '{}_predictions_model'.format(FLAGS.model_2))
+    os.makedirs(test_save_path, exist_ok=True)
+
     net = ViT_seg(config, img_size=FLAGS.image_size, num_classes=FLAGS.num_classes).cuda()
-    net.load_from(config)
+    # 测试阶段不需要加载 ImageNet 预训练权重，直接加载训练好的最佳权重即可
     save_mode_path = os.path.join(snapshot_path, '{}_best_model.pth'.format(FLAGS.model_2))
     net.load_state_dict(torch.load(save_mode_path))
     print("init weight from {}".format(save_mode_path))
@@ -127,9 +133,10 @@ def Inference_model2(FLAGS):
 
     first_total = 0.0
     for case in tqdm(image_list):
-        first_metric = test_single_volume(case, net)
+        first_metric = test_single_volume(case, net, FLAGS)
         first_total += np.asarray(first_metric)
     avg_metric = [first_total / len(image_list)]
+    print("Model2 [Dice, ASD]:", avg_metric)
     with open(os.path.join(test_save_path, 'performance.txt'), 'w') as file:
         file.write(str(avg_metric) + '\n')
     return avg_metric
