@@ -23,19 +23,19 @@ from utils import ramps, losses
 from val_2D import test_single_volume
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--root_path', type=str, default='/data/chy_data/ABD-main/data/ACDC', help='Name of Experiment')
+parser.add_argument('--root_path', type=str, default='/root/ACDC', help='Name of Experiment')
 parser.add_argument('--exp', type=str, default='BCP', help='experiment_name')
 parser.add_argument('--model', type=str, default='unet', help='model_name')
 parser.add_argument('--pre_iterations', type=int, default=10000, help='maximum epoch number to train')
 parser.add_argument('--max_iterations', type=int, default=30000, help='maximum epoch number to train')
-parser.add_argument('--batch_size', type=int, default=24, help='batch_size per gpu')
+parser.add_argument('--batch_size', type=int, default=12, help='batch_size per gpu')
 parser.add_argument('--deterministic', type=int,  default=1, help='whether use deterministic training')
 parser.add_argument('--base_lr', type=float,  default=0.01, help='segmentation network learning rate')
 parser.add_argument('--image_size', type=list,  default=[256, 256], help='patch size of network input')
 parser.add_argument('--seed', type=int,  default=1337, help='random seed')
 parser.add_argument('--num_classes', type=int,  default=4, help='output channel of network')
 # label and unlabel
-parser.add_argument('--labeled_bs', type=int, default=12, help='labeled_batch_size per gpu')
+parser.add_argument('--labeled_bs', type=int, default=6, help='labeled_batch_size per gpu')
 parser.add_argument('--labelnum', type=int, default=7, help='labeled data')
 parser.add_argument('--u_weight', type=float, default=0.5, help='weight of unlabeled pixels')
 # costs
@@ -50,6 +50,8 @@ parser.add_argument('--h_size', type=int, default=4, help='h_size')
 parser.add_argument('--w_size', type=int, default=4, help='w_size')
 # top num
 parser.add_argument('--top_num', type=int, default=4, help='top_num')
+
+parser.add_argument('--num', type=int, default=None, help='num')
 args = parser.parse_args()
 dice_loss = losses.DiceLoss(n_classes=4)
 
@@ -510,25 +512,27 @@ if __name__ == "__main__":
         torch.cuda.manual_seed(args.seed)
 
     # -- path to save models
-    pre_snapshot_path = "/data/chy_data/ABD-main/model/BCP/ACDC_{}_{}_labeled/pre_train".format(args.exp, args.labelnum)
-    self_snapshot_path = "/data/chy_data/ABD-main/model/BCP/ACDC_{}_{}_labeled/self_train".format(args.exp, args.labelnum)
+    code_dir = os.path.dirname(os.path.abspath(__file__))
+    model_root = os.path.join(os.path.dirname(code_dir), 'model', os.path.basename(code_dir), 'BCP')
+    experiment_path = os.path.join(model_root, 'ACDC_{}_{}_labeled_{}'.format(args.exp, args.labelnum, args.num))
+    pre_snapshot_path = os.path.join(experiment_path, 'pre_train')
+    self_snapshot_path = os.path.join(experiment_path, 'self_train')
     for snapshot_path in [pre_snapshot_path, self_snapshot_path]:
         if not os.path.exists(snapshot_path):
             os.makedirs(snapshot_path)
-    shutil.copy('/data/chy_data/ABD-main/code/train_ACDC_BCP.py', self_snapshot_path)
+    shutil.copy(os.path.abspath(__file__), self_snapshot_path)
 
     # Pre_train
-    logging.basicConfig(filename=pre_snapshot_path+"/log.txt", level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
+    logging.basicConfig(filename=pre_snapshot_path + "/log_{}.txt".format(args.num), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))
     pre_train(args, pre_snapshot_path)
 
     # Self_train
-    logging.basicConfig(filename=self_snapshot_path+"/log.txt", level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
+    logging.basicConfig(filename=self_snapshot_path + "/log_{}.txt".format(args.num), level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S', force=True)
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     logging.info(str(args))
     self_train(args, pre_snapshot_path, self_snapshot_path)
-
 
     
 

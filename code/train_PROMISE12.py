@@ -30,7 +30,7 @@ gc.collect()
 torch.cuda.empty_cache()
 parser = argparse.ArgumentParser()
 parser.add_argument('--root_path', type=str,
-                    default='/data/chy_data/ABD-main/data/ACDC', help='Name of Experiment')
+                    default='/root/ABD/promise12', help='Name of Experiment')
 parser.add_argument('--exp', type=str,
                     default='train_PROMISE12', help='experiment_name')
 parser.add_argument('--model_1', type=str,
@@ -51,7 +51,7 @@ parser.add_argument('--seed', type=int, default=1337, help='random seed')
 parser.add_argument('--num_classes', type=int, default=2,
                     help='output channel of network')
 parser.add_argument('--cfg', type=str,
-                    default="/data/chy_data/ABD-main/code/configs/swin_tiny_patch4_window7_224_lite.yaml",
+                    default="/root/ABD/configs/swin_tiny_patch4_window7_224_lite.yaml",
                     help='path to config file', )
 parser.add_argument("--opts", help="Modify config options by adding 'KEY VALUE' pairs. ",
                     default=None, nargs='+', )
@@ -133,8 +133,8 @@ def train(args, snapshot_path):
     def worker_init_fn(worker_id):
         random.seed(args.seed + worker_id)
 
-    db_train = Promise12("/data/chy_data/ABD-main/data/promise12", mode='train', out_size=224)
-    db_val = Promise12("/data/chy_data/ABD-main/data/promise12", mode='val', out_size=224)
+    db_train = Promise12("/root/ABD/data/promise12", mode='train', out_size=224)
+    db_val = Promise12("/root/ABD/data/promise12", mode='val', out_size=224)
 
     total_slices = len(db_train)
     labeled_slice = 202  # args.labeled_num=7
@@ -296,10 +296,10 @@ if __name__ == "__main__":
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed(args.seed)
 
-    snapshot_path = "/data/chy_data/ABD-main/model/Cross_Teaching/PROMISE12_{}_{}".format(args.exp, args.labeled_num)
+    snapshot_path = "/root/ABD/model/Cross_Teaching/PROMISE12_{}_{}".format(args.exp, args.labeled_num)
     if not os.path.exists(snapshot_path):
         os.makedirs(snapshot_path)
-    shutil.copy('/data/chy_data/ABD-main/code/train_PROMISE12.py', snapshot_path)
+    shutil.copy('/root/ABD/code/train_PROMISE12.py', snapshot_path)
 
     logging.basicConfig(filename=snapshot_path + "/log.txt", level=logging.INFO, format='[%(asctime)s.%(msecs)03d] %(message)s', datefmt='%H:%M:%S')
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
