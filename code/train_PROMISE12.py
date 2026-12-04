@@ -30,7 +30,7 @@ gc.collect()
 torch.cuda.empty_cache()
 parser = argparse.ArgumentParser()
 parser.add_argument('--root_path', type=str,
-                    default='/root/ABD/promise12', help='Name of Experiment')
+                    default='/root/Datasets/promise12', help='Name of Experiment')
 parser.add_argument('--exp', type=str,
                     default='train_PROMISE12', help='experiment_name')
 parser.add_argument('--model_1', type=str,
@@ -77,7 +77,7 @@ parser.add_argument('--labeled_bs', type=int, default=8,
 parser.add_argument('--labeled_num', type=int, default=7,
                     help='labeled data')
 # costs
-parser.add_argument('--gpu', type=str,  default='3', help='GPU to use')
+parser.add_argument('--gpu', type=str,  default='0', help='GPU to use')
 parser.add_argument('--ema_decay', type=float, default=0.99, help='ema_decay')
 parser.add_argument('--consistency_type', type=str,
                     default="mse", help='consistency_type')
@@ -113,6 +113,14 @@ def calculate_metric_percase(pred, gt):
     dice = metric.binary.dc(pred, gt)
     return dice
 
+def patients_to_slices(labeled_num) :
+    ref_dict = {
+        "3": 101,   # 10 % (int(1012 * 0.1))
+        "7": 202,   # 20 % (int(1012 * 0.2)，与 ABD 原版一致)
+        "35": 1012, # 100 % 全监督上限
+    }
+    return ref_dict[str(labeled_num)]
+
 def train(args, snapshot_path):
     base_lr = args.base_lr  
     num_classes = args.num_classes  
@@ -139,8 +147,9 @@ def train(args, snapshot_path):
     db_val = Promise12(args.root_path, mode='val', out_size=224)
 
     total_slices = len(db_train)
-    labeled_slice = 202  # args.labeled_num=7
-    print("Total silices is: {}, labeled slices is: {}".format(total_slices, labeled_slice))
+    total_slices = len(db_train)
+    labeled_slice = patients_to_slices(args.labeled_num)
+    print("Total slices is: {}, labeled slices is: {}".format(total_slices, labeled_slice))
 
     labeled_idxs = list(range(0, labeled_slice))
     unlabeled_idxs = list(range(labeled_slice, total_slices))

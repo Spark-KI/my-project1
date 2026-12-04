@@ -4,3 +4,8 @@ __pycache__/
 *.pth
 logs/
 *.log
+*.yaml
+*.sh
+
+*pycache*/
+*.pyc
