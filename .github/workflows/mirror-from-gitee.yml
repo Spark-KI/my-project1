@@ -1,0 +1,111 @@
+name: 从 Gitee 同步到 GitHub
+
+# 触发方式：每 15 分钟自动检查一次 + 支持手动触发
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "强制推送（忽略无变化检查）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-from-gitee
+  cancel-in-progress: false
+
+env:
+  # ============ 需要按需修改的两行 ============
+  GITEE_REPO: sparkle-ki/my-project1 # Gitee 仓库：owner/repo
+  GITEE_BRANCH: main # Gitee 主分支名（main 或 master）
+  # ==========================================
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出 GitHub 仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 需要完整历史，否则无法镜像
+
+      - name: 从 Gitee 镜像到 GitHub
+        env:
+          FORCE_MIRROR: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          BRANCH="${GITEE_BRANCH:-main}"
+          GITEE_URL="${GITEE_URL:-https://gitee.com/${GITEE_REPO}.git}"
+          FORCE="${FORCE_MIRROR:-false}"
+
+          git config --global user.name "gitee-mirror-bot"
+          git config --global user.email "gitee-mirror-bot@users.noreply.github.com"
+
+          echo "==> 源仓库: ${GITEE_URL} | 默认分支: ${BRANCH}"
+
+          git remote remove gitee >/dev/null 2>&1 || true
+          git remote add gitee "${GITEE_URL}"
+
+          echo "==> 拉取 Gitee 全部分支与标签"
+          git fetch --prune --force gitee "+refs/heads/*:refs/remotes/gitee/*" "+refs/tags/*:refs/tags/*"
+          git fetch --force origin "+refs/heads/*:refs/remotes/origin/*" 2>/dev/null || true
+
+          if ! git rev-parse --verify --quiet "refs/remotes/gitee/${BRANCH}" >/dev/null; then
+            echo "!! Gitee 上不存在分支 ${BRANCH}，实际分支如下："
+            git for-each-ref --format='   %(refname:lstrip=3)' refs/remotes/gitee
+            exit 1
+          fi
+
+          # 默认分支 = Gitee 内容 + 保留 GitHub 侧的 .github/（否则本工作流会被镜像覆盖删除）
+          git checkout -q -B "${BRANCH}" "refs/remotes/gitee/${BRANCH}"
+          rm -rf .github
+          git checkout "refs/remotes/origin/${BRANCH}" -- .github >/dev/null 2>&1 || true
+          if [ -n "$(git status --porcelain -- .github)" ]; then
+            git add -A .github
+            git commit -q -m "chore(mirror): 保留 GitHub Actions 工作流文件"
+          fi
+
+          # 判断是否有实际变化，没变化就不推送（避免无意义提交）
+          changed=false
+          if ! git diff --quiet "refs/remotes/origin/${BRANCH}" HEAD 2>/dev/null; then
+            changed=true
+          fi
+
+          refspecs=()
+          while read -r ref; do
+            name="${ref#refs/remotes/gitee/}"
+            [ "${name}" = "HEAD" ] && continue
+            refspecs+=("+${ref}:refs/heads/${name}")
+            [ "${name}" = "${BRANCH}" ] && continue
+            remote_sha="$(git rev-parse --verify --quiet "refs/remotes/origin/${name}" || echo missing)"
+            if [ "${remote_sha}" != "$(git rev-parse "${ref}")" ]; then changed=true; fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/gitee)
+
+          local_tags="$(git for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/tags | sort)"
+          remote_tags="$( { git ls-remote --tags origin 2>/dev/null || true; } | awk '{n=$2; if (n ~ /\^\{\}$/) next; sub("refs/tags/","",n); print n" "$1}' | sort)"
+          if [ "${local_tags}" != "${remote_tags}" ]; then changed=true; fi
+
+          if [ "${changed}" != "true" ] && [ "${FORCE}" != "true" ]; then
+            echo "==> GitHub 已与 Gitee 一致，无需推送"
+            exit 0
+          fi
+
+          echo "==> 推送分支到 GitHub"
+          for spec in "${refspecs[@]}"; do
+            if [ "${spec}" = "+refs/remotes/gitee/${BRANCH}:refs/heads/${BRANCH}" ]; then
+              git push --force origin "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
+            else
+              git push --force origin "${spec}"
+            fi
+          done
+
+          echo "==> 推送标签"
+          git push --force origin "refs/tags/*:refs/tags/*" 2>/dev/null || true
+
+          echo "==> 完成，当前 HEAD: $(git log --oneline -1)"
